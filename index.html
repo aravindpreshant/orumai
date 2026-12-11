@@ -11,16 +11,18 @@
     <div id="app"></div>
     <aside id="panel">
       <h1>Colosseum</h1>
-      <p class="sub">Flavian Amphitheatre · Rome · AD 80</p>
+      <p class="sub">Flavian Amphitheatre · Rome · opened AD 80</p>
       <div class="seg" role="group" aria-label="View">
         <button data-mode="restored" class="on">Restored</button>
         <button data-mode="ruins">Today</button>
       </div>
+      <p class="caption" id="caption"></p>
       <div class="time">
         <div class="time-head"><label for="time">Time of day</label><output id="clock">12:00</output></div>
         <input type="range" id="time" min="0" max="100" value="0" />
         <div class="time-scale"><span>Midday</span><span>Sunset</span></div>
       </div>
+      <label class="toggle"><input type="checkbox" id="surroundings" checked /> Surroundings</label>
       <label class="toggle"><input type="checkbox" id="rotate" checked /> Auto-rotate</label>
       <dl class="facts">
         <div><dt>Footprint</dt><dd>189 × 156 m</dd></div>

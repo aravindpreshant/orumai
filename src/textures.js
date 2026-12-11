@@ -11,7 +11,17 @@ export function configureTextures(maxAnisotropy) {
 
 export function getTextures() {
   if (!cache) {
-    cache = { stone: travertine(), brick: brick(), sand: sand(), ground: ground() };
+    cache = {
+      stone: travertine(),
+      brick: brick(),
+      sand: sand(),
+      ground: ground(),
+      modern: modernFacade(),
+      plaster: ancientFacade(),
+      roof: roofTiles(),
+      asphalt: asphalt(),
+      basalt: basalt(),
+    };
   }
   return cache;
 }
@@ -63,7 +73,8 @@ function fbm(rand, cx, cy, octaves) {
 function toTexture(canvas, isColor, tile) {
   const t = new THREE.CanvasTexture(canvas);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(1 / tile, 1 / tile);
+  const [tw, th] = Array.isArray(tile) ? tile : [tile, tile];
+  t.repeat.set(1 / tw, 1 / th);
   t.anisotropy = anisotropy;
   if (isColor) t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -251,5 +262,139 @@ function ground() {
     out[1] = g * 1.01;
     out[2] = g * 0.96;
     out[3] = n;
+  });
+}
+
+const hash = (a, b) => {
+  const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+// Modern Roman apartment facade: plaster, travertine window frames, shutters.
+// Greyscale so each building's vertex colour gives the plaster its hue.
+function modernFacade() {
+  const S = 512;
+  const W = 7;
+  const H = 6.6;
+  const rand = rng(51);
+  const noise = fbm(rand, 4, 4, 4);
+  return paint(S, [W, H], (x, y, out) => {
+    const mx = ((x + 0.5) / S) * W;
+    const my = ((S - y - 0.5) / S) * H;
+    const floor = Math.floor(my / 3.3);
+    const f = my - floor * 3.3;
+    const col = Math.floor(mx / 3.5);
+    const c = mx - col * 3.5;
+    let g = 0.9 + 0.1 * (noise(x / S, y / S) - 0.5);
+    let h = 0.6;
+    if (f < 0.16) g *= 1.06;
+    const dx = Math.abs(c - 1.75);
+    if (dx < 0.66 && f > 0.8 && f < 2.6) {
+      const edge = Math.min(0.66 - dx, f - 0.8, 2.6 - f);
+      if (edge < 0.1) {
+        g = 1.04;
+        h = 0.8;
+      } else if (hash(col, floor) < 0.45) {
+        g = 0.5 + ((my * 14) % 1 < 0.5 ? 0.07 : 0);
+        h = 0.45;
+      } else {
+        g = 0.16 + 0.05 * (f - 0.8);
+        h = 0.2;
+      }
+    }
+    out[0] = g * 0.97;
+    out[1] = g;
+    out[2] = g * 1.02;
+    out[3] = h;
+  });
+}
+
+// Ancient insula facade: weathered plaster, small windows, patches of exposed brick.
+function ancientFacade() {
+  const S = 512;
+  const T = 6;
+  const rand = rng(61);
+  const patches = fbm(rand, 3, 3, 4);
+  const grain = fbm(rand, 24, 24, 2);
+  return paint(S, T, (x, y, out) => {
+    const mx = ((x + 0.5) / S) * T;
+    const my = ((S - y - 0.5) / S) * T;
+    const floor = Math.floor(my / 3);
+    const f = my - floor * 3;
+    const col = Math.floor(mx / 3);
+    const c = mx - col * 3;
+    const p = patches(x / S, y / S);
+    let g = 0.86 + 0.16 * (p - 0.5) + 0.06 * (grain(x / S, y / S) - 0.5);
+    let h = 0.6;
+    if (p < 0.36) {
+      g *= 0.78 + ((my * 16) % 1 < 0.2 ? 0.12 : 0);
+      h = 0.4;
+    }
+    if (Math.abs(c - 1.5) < 0.42 && f > 1.4 && f < 2.45 && hash(col, floor) > 0.25) {
+      g = 0.14;
+      h = 0.1;
+    }
+    out[0] = out[1] = out[2] = g;
+    out[3] = h;
+  });
+}
+
+// Curved terracotta roof tiles in rows.
+function roofTiles() {
+  const S = 256;
+  const T = 2;
+  const rand = rng(71);
+  const noise = fbm(rand, 8, 8, 3);
+  return paint(S, T, (x, y, out) => {
+    const row = y % 32;
+    const channel = (x % 32) / 32;
+    let g = 0.72 + 0.22 * Math.sin(channel * Math.PI) + 0.12 * (noise(x / S, y / S) - 0.5);
+    g *= 0.9 + 0.2 * hash(Math.floor(x / 32), Math.floor(y / 32));
+    if (row > 27) g *= 0.55;
+    out[0] = out[1] = out[2] = g;
+    out[3] = row > 27 ? 0.1 : 0.3 + 0.6 * Math.sin(channel * Math.PI);
+  });
+}
+
+function asphalt() {
+  const S = 256;
+  const rand = rng(81);
+  const noise = fbm(rand, 6, 6, 4);
+  return paint(S, 8, (x, y, out) => {
+    const g = 0.36 + 0.08 * (noise(x / S, y / S) - 0.5) + (rand() - 0.5) * 0.07;
+    out[0] = out[1] = g;
+    out[2] = g * 1.03;
+    out[3] = 0.5 + (rand() - 0.5) * 0.3;
+  });
+}
+
+// Roman basalt paving (selce): irregular polygonal stones.
+function basalt() {
+  const S = 256;
+  const rand = rng(91);
+  const noise = fbm(rand, 8, 8, 3);
+  const pts = Array.from({ length: 28 }, () => [rand() * S, rand() * S, 0.85 + rand() * 0.3]);
+  return paint(S, 5, (x, y, out) => {
+    let d1 = Infinity;
+    let d2 = Infinity;
+    let shade = 1;
+    for (const [px, py, sh] of pts) {
+      for (let ox = -S; ox <= S; ox += S) {
+        for (let oy = -S; oy <= S; oy += S) {
+          const d = Math.hypot(x - px - ox, y - py - oy);
+          if (d < d1) {
+            d2 = d1;
+            d1 = d;
+            shade = sh;
+          } else if (d < d2) d2 = d;
+        }
+      }
+    }
+    const edge = d2 - d1 < 2.5;
+    const g = edge ? 0.16 : 0.4 * shade + 0.1 * (noise(x / S, y / S) - 0.5);
+    out[0] = g;
+    out[1] = g * 1.01;
+    out[2] = g * 1.04;
+    out[3] = edge ? 0.05 : 0.6 + 0.3 * (noise(x / S, y / S) - 0.5);
   });
 }

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getTextures } from './textures.js';
+import { rng, scaleUV, box, cylinder } from './geometry.js';
 
 const A = 43.5; // arena semi-major axis
 const B = 27.5; // arena semi-minor axis
@@ -18,15 +19,6 @@ const SEGS = 320; // smoothness of elliptical surfaces
 const RUIN_FROM = 47; // outer-ring bays missing in the "today" view (south side)
 const RUIN_TO = 68;
 const UP = new THREE.Vector3(0, 1, 0);
-
-function rng(seed) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const ellipsePoint = (d, t, y = 0) =>
   new THREE.Vector3((A + d) * Math.cos(t), y, (B + d) * Math.sin(t));
@@ -157,28 +149,6 @@ function profileRing(profile, skip) {
   return g;
 }
 
-// Rescale built-in 0..1 UVs to metres so textures keep a real-world size.
-function scaleUV(g, su, sv) {
-  const uv = g.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
-  return g;
-}
-
-function box(w, h, d) {
-  const g = new THREE.BoxGeometry(w, h, d);
-  const uv = g.attributes.uv;
-  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; // +x, -x, +y, -y, +z, -z
-  for (let i = 0; i < uv.count; i++) {
-    const [su, sv] = dims[Math.floor(i / 4)];
-    uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
-  }
-  return g;
-}
-
-function cylinder(rTop, rBottom, h, segments) {
-  return scaleUV(new THREE.CylinderGeometry(rTop, rBottom, h, segments), Math.PI * (rTop + rBottom), h);
-}
-
 function ellipseShapeGeometry(a, b, y) {
   const s = new THREE.Shape();
   s.absellipse(0, 0, a, b, 0, Math.PI * 2, false, 0);
@@ -249,7 +219,6 @@ export function buildColosseum({ ruined = false } = {}) {
   const sandMat = surface(0xe9d2a2, tex.sand, 1);
   const pitMat = surface(0x9a8262, tex.sand, 1);
   const brickMat = surface(0xffffff, tex.brick, 2.5);
-  const groundMat = surface(0xc2b698, tex.ground, 0.6);
   const pavingMat = surface(0xe0d4b6, tex.stone);
 
   const angles = bayAngles();
@@ -389,22 +358,8 @@ export function buildColosseum({ ruined = false } = {}) {
     group.add(mesh(platform, sandMat));
   }
 
-  // Paving around the building and the surrounding ground (open over the arena).
-  group.add(mesh(profileRing([[INNER_D - 1, 0.03], [OUTER_D + 14, 0.03]]), pavingMat));
-  const ground = new THREE.Shape();
-  const G = 6000;
-  ground.moveTo(-G, -G);
-  ground.lineTo(G, -G);
-  ground.lineTo(G, G);
-  ground.lineTo(-G, G);
-  ground.lineTo(-G, -G);
-  const hole = new THREE.Path();
-  hole.absellipse(0, 0, A, B, 0, Math.PI * 2, true, 0);
-  ground.holes.push(hole);
-  const groundMesh = mesh(new THREE.ShapeGeometry(ground, 96).rotateX(-Math.PI / 2), groundMat);
-  groundMesh.castShadow = false;
-  group.add(groundMesh);
-
+  // Paving around the building.
+  group.add(mesh(profileRing([[INNER_D - 1, 0.08], [OUTER_D + 14, 0.08]]), pavingMat));
   return group;
 }
 

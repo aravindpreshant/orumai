@@ -1,7 +1,7 @@
 // Sky dome and the midday-to-sunset lighting rig.
 import * as THREE from 'three';
 
-const SUN_DISTANCE = 500;
+const SUN_DISTANCE = 900;
 
 // Keyframes along the slider: 0 = midday, 1 = sunset.
 const STOPS = [
