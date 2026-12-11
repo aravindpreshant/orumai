@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Colosseum 3D</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏛️</text></svg>" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <aside id="panel">
+      <h1>Colosseum</h1>
+      <p class="sub">Flavian Amphitheatre · Rome · AD 80</p>
+      <div class="seg" role="group" aria-label="View">
+        <button data-mode="restored" class="on">Restored</button>
+        <button data-mode="ruins">Today</button>
+      </div>
+      <label class="toggle"><input type="checkbox" id="rotate" checked /> Auto-rotate</label>
+      <dl class="facts">
+        <div><dt>Footprint</dt><dd>189 × 156 m</dd></div>
+        <div><dt>Height</dt><dd>48 m</dd></div>
+        <div><dt>Arches</dt><dd>80 per tier</dd></div>
+      </dl>
+      <p class="hint">Drag to orbit · scroll to zoom · right-drag to pan</p>
+    </aside>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
