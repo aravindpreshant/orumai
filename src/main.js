@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildColosseum, disposeGroup } from './colosseum.js';
-
-const SKY = 0xa9c9e8;
+import { configureTextures } from './textures.js';
+import { createSky, timeOfDay } from './lighting.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -10,14 +10,13 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
 document.getElementById('app').appendChild(renderer.domElement);
+configureTextures(renderer.capabilities.getMaxAnisotropy());
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 450, 1500);
+scene.fog = new THREE.Fog(0xffffff, 500, 3200);
 
-const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.5, 4000);
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.5, 12000);
 camera.position.set(170, 105, 200);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -29,15 +28,17 @@ controls.maxDistance = 700;
 controls.autoRotate = true;
 controls.autoRotateSpeed = 0.5;
 
-scene.add(new THREE.HemisphereLight(0xe4eef8, 0x8a7656, 1.2));
-const sun = new THREE.DirectionalLight(0xfff0d8, 2.8);
-sun.position.set(60, 170, 160);
+const hemi = new THREE.HemisphereLight();
+const sun = new THREE.DirectionalLight();
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 10, far: 600 });
+Object.assign(sun.shadow.camera, { left: -210, right: 210, top: 210, bottom: -210, near: 10, far: 1200 });
 sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.04;
-scene.add(sun, sun.target);
+sun.shadow.normalBias = 0.05;
+const sky = createSky();
+scene.add(hemi, sun, sun.target, sky);
+
+const params = new URLSearchParams(location.search);
 
 let model = null;
 function setMode(mode) {
@@ -49,7 +50,19 @@ function setMode(mode) {
   scene.add(model);
   document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
 }
-setMode(new URLSearchParams(location.search).get("view") === "today" ? "ruins" : "restored");
+setMode(params.get('view') === 'today' ? 'ruins' : 'restored');
+
+const slider = document.getElementById('time');
+const clock = document.getElementById('clock');
+function setTime(value) {
+  const s = value / 100;
+  const { label } = timeOfDay(s, { renderer, scene, hemi, sun, sky });
+  clock.textContent = label;
+}
+const initialTime = Number(params.get('time'));
+if (initialTime >= 0 && initialTime <= 100) slider.value = String(initialTime);
+setTime(Number(slider.value));
+slider.addEventListener('input', () => setTime(Number(slider.value)));
 
 document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 document.getElementById('rotate').addEventListener('change', (e) => (controls.autoRotate = e.target.checked));
@@ -62,5 +75,6 @@ window.addEventListener('resize', () => {
 
 renderer.setAnimationLoop(() => {
   controls.update();
+  sky.position.copy(camera.position);
   renderer.render(scene, camera);
 });

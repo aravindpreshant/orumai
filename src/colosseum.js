@@ -1,5 +1,7 @@
 // Procedural model of the Colosseum at real-world scale (1 unit = 1 metre).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { getTextures } from './textures.js';
 
 const A = 43.5; // arena semi-major axis
 const B = 27.5; // arena semi-minor axis
@@ -123,7 +125,20 @@ function atticGeometry(w, h, depth, withWindow) {
 // Sweeps a (d, y) profile around the ellipse. skip(t) drops segments.
 function profileRing(profile, skip) {
   const pos = [];
-  const push = (v) => pos.push(v.x, v.y, v.z);
+  const uv = [];
+  // v runs along the profile, u around the ring, both in metres.
+  const along = [0];
+  for (let j = 1; j < profile.length; j++) {
+    const [d0, y0] = profile[j - 1];
+    const [d1, y1] = profile[j];
+    along.push(along[j - 1] + Math.hypot(d1 - d0, y1 - y0));
+  }
+  const radius = (d) => (A + B) / 2 + d;
+  const push = (d, t, y, j) => {
+    const p = ellipsePoint(d, t, y);
+    pos.push(p.x, p.y, p.z);
+    uv.push(radius(d) * t, along[j]);
+  };
   for (let k = 0; k < SEGS; k++) {
     const t0 = (k / SEGS) * Math.PI * 2;
     const t1 = ((k + 1) / SEGS) * Math.PI * 2;
@@ -131,18 +146,37 @@ function profileRing(profile, skip) {
     for (let j = 0; j < profile.length - 1; j++) {
       const [d0, y0] = profile[j];
       const [d1, y1] = profile[j + 1];
-      const a = ellipsePoint(d0, t0, y0);
-      const b = ellipsePoint(d1, t0, y1);
-      const c = ellipsePoint(d1, t1, y1);
-      const e = ellipsePoint(d0, t1, y0);
-      push(a); push(b); push(c);
-      push(a); push(c); push(e);
+      push(d0, t0, y0, j); push(d1, t0, y1, j + 1); push(d1, t1, y1, j + 1);
+      push(d0, t0, y0, j); push(d1, t1, y1, j + 1); push(d0, t1, y0, j);
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return g;
+}
+
+// Rescale built-in 0..1 UVs to metres so textures keep a real-world size.
+function scaleUV(g, su, sv) {
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+  return g;
+}
+
+function box(w, h, d) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.attributes.uv;
+  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; // +x, -x, +y, -y, +z, -z
+  for (let i = 0; i < uv.count; i++) {
+    const [su, sv] = dims[Math.floor(i / 4)];
+    uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+  }
+  return g;
+}
+
+function cylinder(rTop, rBottom, h, segments) {
+  return scaleUV(new THREE.CylinderGeometry(rTop, rBottom, h, segments), Math.PI * (rTop + rBottom), h);
 }
 
 function ellipseShapeGeometry(a, b, y) {
@@ -190,17 +224,33 @@ function mesh(geometry, material) {
 export function buildColosseum({ ruined = false } = {}) {
   const group = new THREE.Group();
   const r = rng(ruined ? 7 : 3);
-  const base = new THREE.Color(ruined ? 0xcdb796 : 0xe2d5ba);
-  const tone = (spread = ruined ? 0.26 : 0.1) => base.clone().multiplyScalar(1 + (r() - 0.5) * spread);
+  const base = new THREE.Color(ruined ? 0xdcc6a4 : 0xf0e2c6);
+  const tone = (spread = ruined ? 0.24 : 0.1) => base.clone().multiplyScalar(1 + (r() - 0.5) * spread);
 
-  const stone = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 });
-  const flat = (color) =>
-    new THREE.MeshStandardMaterial({ color, roughness: 0.95, side: THREE.DoubleSide });
-  const caveaMat = flat(ruined ? 0xb58a6b : 0xd8cbb0);
-  const slabMat = flat(ruined ? 0xa98466 : 0xcbbb9c);
-  const sandMat = flat(0xdcc392);
-  const groundMat = flat(0xb3a88b);
-  const pavingMat = flat(0xc7bc9f);
+  const tex = getTextures();
+  const stone = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.9,
+    map: tex.stone.map,
+    bumpMap: tex.stone.bump,
+    bumpScale: 2,
+  });
+  const surface = (color, t, bumpScale = 1.5) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.95,
+      side: THREE.DoubleSide,
+      map: t.map,
+      bumpMap: t.bump,
+      bumpScale,
+    });
+  const caveaMat = ruined ? surface(0xffffff, tex.brick, 2.5) : surface(0xeadcc0, tex.stone);
+  const slabMat = ruined ? surface(0xc8b090, tex.stone) : surface(0xdccbab, tex.stone);
+  const sandMat = surface(0xe9d2a2, tex.sand, 1);
+  const pitMat = surface(0x9a8262, tex.sand, 1);
+  const brickMat = surface(0xffffff, tex.brick, 2.5);
+  const groundMat = surface(0xc2b698, tex.ground, 0.6);
+  const pavingMat = surface(0xe0d4b6, tex.stone);
 
   const angles = bayAngles();
   const bayAt = (t) => {
@@ -243,13 +293,13 @@ export function buildColosseum({ ruined = false } = {}) {
       ...arches.map((b, L) => b.mesh(archBayGeometry(W0, LEVELS[L], OUTER_DEPTH), stone)),
       ...columns.map((b, L) => {
         const h = LEVELS[L] - 0.9;
-        return b.mesh(new THREE.CylinderGeometry(0.5, 0.58, h, 14).translate(0, h / 2, 0), stone);
+        return b.mesh(cylinder(0.5, 0.58, h, 14).translate(0, h / 2, 0), stone);
       }),
-      cornices.mesh(new THREE.BoxGeometry(W0, 0.9, OUTER_DEPTH + 1.3).translate(0, 0.45, 0), stone),
+      cornices.mesh(box(W0, 0.9, OUTER_DEPTH + 1.3).translate(0, 0.45, 0), stone),
       atticWin.mesh(atticGeometry(W0, ATTIC, OUTER_DEPTH, true), stone),
       atticPlain.mesh(atticGeometry(W0, ATTIC, OUTER_DEPTH, false), stone),
-      pilasters.mesh(new THREE.BoxGeometry(1.0, ATTIC - 1.2, 0.45).translate(0, (ATTIC - 1.2) / 2, 0), stone),
-      masts.mesh(new THREE.CylinderGeometry(0.22, 0.28, 7, 8).translate(0, 3.5, 0), stone),
+      pilasters.mesh(box(1.0, ATTIC - 1.2, 0.45).translate(0, (ATTIC - 1.2) / 2, 0), stone),
+      masts.mesh(cylinder(0.22, 0.28, 7, 8).translate(0, 3.5, 0), stone),
     ];
     parts.forEach((p) => p && group.add(p));
   }
@@ -282,7 +332,8 @@ export function buildColosseum({ ruined = false } = {}) {
       m.setPosition(pi.clone().add(po).multiplyScalar(0.5));
       walls.add(m, tone());
     }
-    group.add(walls.mesh(new THREE.BoxGeometry(1.2, 1, 1).translate(0, 0.5, 0), stone));
+    const unit = scaleUV(new THREE.BoxGeometry(1.2, 1, 1), 5.5, 22).translate(0, 0.5, 0);
+    group.add(walls.mesh(unit, stone));
 
     const d0 = INNER_D + INNER_DEPTH / 2 - 0.1;
     const d1 = OUTER_D - OUTER_DEPTH / 2 + 0.1;
@@ -313,23 +364,18 @@ export function buildColosseum({ ruined = false } = {}) {
   if (!ruined) {
     group.add(mesh(ellipseShapeGeometry(A, B, 0.02), sandMat));
   } else {
-    group.add(mesh(ellipseShapeGeometry(A, B, -5.98), flat(0x75644d)));
-    const walls = new Batch();
-    const brick = new THREE.Color(0xa47b5b);
-    const wall = (x, z, sx, sz) =>
-      walls.add(
-        new THREE.Matrix4().compose(new THREE.Vector3(x, -6, z), new THREE.Quaternion(), new THREE.Vector3(sx, 6, sz)),
-        brick.clone().multiplyScalar(0.85 + r() * 0.3),
-      );
+    group.add(mesh(ellipseShapeGeometry(A, B, -5.98), pitMat));
+    const walls = [];
     for (let z = -B + 2.5; z <= B - 2.5; z += 3.4) {
       const half = A * Math.sqrt(1 - (z / B) ** 2) - 1.5;
-      wall(0, z, 2 * half, 0.7);
+      walls.push(box(2 * half, 6, 0.7).translate(0, -3, z));
     }
     for (let x = -A + 6; x <= A - 6; x += 7) {
       const half = B * Math.sqrt(1 - (x / A) ** 2) - 1.5;
-      wall(x, 0, 0.7, 2 * half);
+      walls.push(box(0.7, 6, 2 * half).translate(x, -3, 0));
     }
-    group.add(walls.mesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), stone));
+    group.add(mesh(mergeGeometries(walls), brickMat));
+    walls.forEach((g) => g.dispose());
     // Reconstructed stage platform over the east end.
     const tMax = Math.acos(22 / A);
     const s = new THREE.Shape();
@@ -346,11 +392,12 @@ export function buildColosseum({ ruined = false } = {}) {
   // Paving around the building and the surrounding ground (open over the arena).
   group.add(mesh(profileRing([[INNER_D - 1, 0.03], [OUTER_D + 14, 0.03]]), pavingMat));
   const ground = new THREE.Shape();
-  ground.moveTo(-1500, -1500);
-  ground.lineTo(1500, -1500);
-  ground.lineTo(1500, 1500);
-  ground.lineTo(-1500, 1500);
-  ground.lineTo(-1500, -1500);
+  const G = 6000;
+  ground.moveTo(-G, -G);
+  ground.lineTo(G, -G);
+  ground.lineTo(G, G);
+  ground.lineTo(-G, G);
+  ground.lineTo(-G, -G);
   const hole = new THREE.Path();
   hole.absellipse(0, 0, A, B, 0, Math.PI * 2, true, 0);
   ground.holes.push(hole);
