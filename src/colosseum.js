@@ -1,7 +1,7 @@
 // Procedural model of the Colosseum at real-world scale (1 unit = 1 metre).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { getTextures } from './textures.js';
+import { getTextures, materialProps } from './textures.js';
 import { rng, scaleUV, box, cylinder } from './geometry.js';
 
 const A = 43.5; // arena semi-major axis
@@ -194,32 +194,23 @@ function mesh(geometry, material) {
 export function buildColosseum({ ruined = false } = {}) {
   const group = new THREE.Group();
   const r = rng(ruined ? 7 : 3);
-  const base = new THREE.Color(ruined ? 0xdcc6a4 : 0xf0e2c6);
-  const tone = (spread = ruined ? 0.24 : 0.1) => base.clone().multiplyScalar(1 + (r() - 0.5) * spread);
+  const base = new THREE.Color(ruined ? 0xf0e0d6 : 0xfff0e4);
+  const tone = (spread = ruined ? 0.24 : 0.08) => base.clone().multiplyScalar(1 + (r() - 0.5) * spread);
 
   const tex = getTextures();
   const stone = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.9,
-    map: tex.stone.map,
-    bumpMap: tex.stone.bump,
-    bumpScale: 2,
+    roughness: 1,
+    ...materialProps(tex.stone, { normalScale: 1.8 }),
   });
-  const surface = (color, t, bumpScale = 1.5) =>
-    new THREE.MeshStandardMaterial({
-      color,
-      roughness: 0.95,
-      side: THREE.DoubleSide,
-      map: t.map,
-      bumpMap: t.bump,
-      bumpScale,
-    });
-  const caveaMat = ruined ? surface(0xffffff, tex.brick, 2.5) : surface(0xeadcc0, tex.stone);
-  const slabMat = ruined ? surface(0xc8b090, tex.stone) : surface(0xdccbab, tex.stone);
-  const sandMat = surface(0xe9d2a2, tex.sand, 1);
-  const pitMat = surface(0x9a8262, tex.sand, 1);
-  const brickMat = surface(0xffffff, tex.brick, 2.5);
-  const pavingMat = surface(0xe0d4b6, tex.stone);
+  const surface = (color, set, normalScale = 1) =>
+    new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide, ...materialProps(set, { normalScale }) });
+  const caveaMat = ruined ? surface(0xffffff, tex.brick, 1.3) : surface(0xfff0e6, tex.stone);
+  const slabMat = ruined ? surface(0xd9cebd, tex.stone) : surface(0xeee4d2, tex.stone);
+  const sandMat = surface(0xfff4e0, tex.sand);
+  const pitMat = surface(0xa8957a, tex.sand);
+  const brickMat = surface(0xffffff, tex.brick, 1.3);
+  const pavingMat = surface(0xf2ece2, tex.piazza);
 
   const angles = bayAngles();
   const bayAt = (t) => {

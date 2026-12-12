@@ -2,7 +2,8 @@
 // "Restored" shows the valley around AD 320, when all these monuments coexisted.
 // "Today" shows the archaeological park, churches, modern city and roads.
 import * as THREE from 'three';
-import { getTextures } from './textures.js';
+import { getTextures, materialProps } from './textures.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Collector, archedWall, box, cylinder, gable, placement, rng } from './geometry.js';
 import { TERRAIN_HALF, heightAt, siteLevel, smooth, terrainGeometry } from './terrain.js';
 
@@ -78,10 +79,10 @@ export function buildSurroundings({ ruined = false } = {}) {
   };
 
   claim(0, 0, 225, 195); // the Colosseum and its paving
-  const marble = today ? '#ddd3c2' : '#f1ebdf';
-  const travertine = today ? '#d6c7aa' : '#eadcc0';
-  const brickTone = () => new THREE.Color(today ? '#c08a66' : '#c9946e').multiplyScalar(0.85 + r() * 0.3);
-  const terracotta = () => pick(['#a8553a', '#b5613f', '#9c4f36', '#c0704a', '#b0583d']);
+  const marble = today ? '#f6eae4' : '#fff6f2';
+  const travertine = today ? '#f2e2d8' : '#fff0e6';
+  const brickTone = () => new THREE.Color(today ? '#f0e6e0' : '#ffffff').multiplyScalar(0.85 + r() * 0.25);
+  const terracotta = () => pick(['#ffffff', '#f6e6dc', '#ffeee4', '#ead6ca', '#f9dccd']);
 
   // --- Building blocks ---
   const column = (put, x, y, z, h, rad, color) => put('stone', cylinder(rad * 0.86, rad, h, 12).translate(x, y + h / 2, z), color);
@@ -483,43 +484,32 @@ export function buildSurroundings({ ruined = false } = {}) {
     }
   }
 
-  const tex2 = (t, bumpScale = 1.2, extra = {}) =>
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.9,
-      map: t ? t.map : null,
-      bumpMap: t ? t.bump : null,
-      bumpScale,
-      ...extra,
-    });
+  const pbrMat = (set, extra = {}) =>
+    new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, ...materialProps(set), ...extra });
   const materials = {
-    stone: tex2(tex.stone, 1.5),
-    brick: tex2(tex.brick, 2),
-    plaster: tex2(tex.plaster, 1),
-    modern: tex2(tex.modern, 1),
-    roof: tex2(tex.roof, 2),
-    asphalt: tex2(tex.asphalt, 0.5, { side: THREE.DoubleSide }),
-    basalt: tex2(tex.basalt, 2, { side: THREE.DoubleSide }),
-    sand: tex2(tex.sand, 1, { side: THREE.DoubleSide }),
-    bronze: tex2(null, 0, { metalness: 0.75, roughness: 0.38 }),
-    water: tex2(null, 0, { roughness: 0.15, metalness: 0.1 }),
+    stone: pbrMat(tex.stone),
+    brick: pbrMat(tex.brick, { normalScale: new THREE.Vector2(1.3, 1.3) }),
+    plaster: pbrMat(tex.plaster),
+    modern: pbrMat(tex.modern),
+    roof: pbrMat(tex.roof, { normalScale: new THREE.Vector2(1.5, 1.5) }),
+    asphalt: pbrMat(tex.asphalt, { side: THREE.DoubleSide }),
+    basalt: pbrMat(tex.basalt, { side: THREE.DoubleSide }),
+    sand: pbrMat(tex.sand, { side: THREE.DoubleSide }),
+    bronze: pbrMat(null, { metalness: 0.85, roughness: 0.35 }),
+    water: pbrMat(null, { roughness: 0.05, metalness: 0.0 }),
   };
   const group = C.build(materials);
 
-  // --- Terrain and the far ground beyond it ---
+  // --- Terrain: dirt in the valley, grass on the hills, paved streets in the city ---
   {
-    const earth = new THREE.Color(today ? '#c4b596' : '#c9b48e');
-    const green = new THREE.Color(today ? '#7e9055' : '#9c9a62');
-    const city = new THREE.Color(today ? '#a8a296' : '#bfae8c');
     const terrain = terrainGeometry((x, z, h, out) => {
       const hill = smooth(1.5, 8, h);
-      const urban = smooth(240, 330, Math.hypot(x, z)) * (1 - hill);
-      out.copy(earth).lerp(city, urban);
-      out.lerp(green, Math.max(hill * (today ? 0.9 : 0.5), today && inForum(x, z) ? 0.55 : 0));
+      const park = today && inForum(x, z) ? 0.7 : 0;
+      const grass = Math.max(hill * (today ? 0.95 : 0.55), park);
+      const city = smooth(240, 330, Math.hypot(x, z)) * (1 - grass) * (today ? 0.85 : 0.35);
+      out.setRGB(Math.max(0, 1 - grass - city), grass, city);
     });
-    const groundMat = tex2(tex.ground, 0.6);
-    const mesh = new THREE.Mesh(terrain, groundMat);
+    const mesh = new THREE.Mesh(terrain, terrainMaterial(tex, today));
     mesh.receiveShadow = true;
     group.add(mesh);
 
@@ -538,10 +528,11 @@ export function buildSurroundings({ ruined = false } = {}) {
     hole.lineTo(T, -T);
     hole.lineTo(-T, -T);
     outer.holes.push(hole);
-    const far = new THREE.Mesh(
-      new THREE.ShapeGeometry(outer).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: city, roughness: 0.95, map: tex.ground.map }),
-    );
+    const farGeometry = new THREE.ShapeGeometry(outer).rotateX(-Math.PI / 2);
+    const weights = new Float32Array(farGeometry.attributes.position.count * 3);
+    for (let i = 0; i < weights.length; i += 3) weights.set(today ? [0.25, 0.1, 0.65] : [0.6, 0.15, 0.25], i);
+    farGeometry.setAttribute('color', new THREE.BufferAttribute(weights, 3));
+    const far = new THREE.Mesh(farGeometry, terrainMaterial(tex, today));
     far.receiveShadow = true;
     group.add(far);
   }
@@ -550,7 +541,45 @@ export function buildSurroundings({ ruined = false } = {}) {
   return group;
 }
 
-// Umbrella pines, holm oaks and cypresses as instanced low-poly meshes.
+// Ground shader: per-vertex weights (stored in the colour attribute) blend
+// dirt, grass and asphalt photo textures, sampled in world space at two scales
+// so the repetition does not show from a distance.
+function terrainMaterial(tex, today) {
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, normalMap: tex.dirt.normalMap });
+  material.userData.extendShader = (shader) => {
+    shader.uniforms.dirtMap = { value: tex.dirt.map };
+    shader.uniforms.grassMap = { value: tex.grass.map };
+    shader.uniforms.cityMap = { value: tex.asphalt.map };
+    shader.uniforms.tint = { value: new THREE.Color(today ? '#ffffff' : '#fff2dc').multiplyScalar(1.25) };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 color;\nvarying vec3 vBlend;\nvarying vec2 vGround;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlend = color;\nvGround = (modelMatrix * vec4(position, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform sampler2D dirtMap;
+        uniform sampler2D grassMap;
+        uniform sampler2D cityMap;
+        uniform vec3 tint;
+        varying vec3 vBlend;
+        varying vec2 vGround;`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `vec3 dirt = mix(texture2D(dirtMap, vGround / 15.0).rgb, texture2D(dirtMap, vGround / 61.0).rgb, 0.5);
+        vec3 grass = mix(texture2D(grassMap, vGround / 2.3).rgb, texture2D(grassMap, vGround / 11.7).rgb, 0.5);
+        vec3 city = texture2D(cityMap, vGround / 3.0).rgb;
+        float macro = 0.82 + 0.36 * texture2D(dirtMap, vGround / 173.0).g;
+        vec3 w = vBlend / max(vBlend.x + vBlend.y + vBlend.z, 0.001);
+        diffuseColor.rgb *= (dirt * w.x * tint + grass * w.y * vec3(0.9, 1.0, 0.85) + city * w.z) * macro;`,
+      );
+  };
+  material.normalMap.repeat.set(1 / 15, 1 / 15);
+  return material;
+}
+
+// Umbrella pines, holm oaks and cypresses as instanced meshes with leafy canopies.
 function plantTrees({ today, r, blocked, roads }) {
   const trees = [];
   for (let i = 0; i < 12000; i++) {
@@ -593,25 +622,26 @@ function plantTrees({ today, r, blocked, roads }) {
   const canopies = { pine: [], oak: [], cypress: [] };
   const m = (x, y, z, sx, sy, sz, rot = 0) =>
     new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, rot), new THREE.Vector3(sx, sy, sz));
-  const greens = { pine: '#4f6d38', oak: '#566f3c', cypress: '#3d5a33' };
+  const greens = { pine: '#5b7a3f', oak: '#627a44', cypress: '#46633a' };
   for (const { x, z, type, s } of trees) {
     const y = heightAt(x, z) - 0.3;
     const rot = r() * Math.PI * 2;
     const color = new THREE.Color(greens[type]).multiplyScalar(0.8 + r() * 0.35);
     if (type === 'pine') {
       trunks.push(m(x, y, z, s, 12 * s, s));
-      canopies.pine.push([m(x, y + 12 * s, z, 6.5 * s, 2.3 * s, 6.5 * s, rot), color]);
+      canopies.pine.push([m(x, y + 12.5 * s, z, 7 * s, 6 * s, 7 * s, rot), color]);
     } else if (type === 'oak') {
       trunks.push(m(x, y, z, s * 1.2, 4 * s, s * 1.2));
-      canopies.oak.push([m(x, y + 6.5 * s, z, 4.8 * s, 4.2 * s, 4.8 * s, rot), color]);
+      canopies.oak.push([m(x, y + 6.5 * s, z, 5.2 * s, 5 * s, 5.2 * s, rot), color]);
     } else {
       trunks.push(m(x, y, z, s, 2 * s, s));
-      canopies.cypress.push([m(x, y + 1.2, z, 1.5 * s, 14 * s, 1.5 * s, rot), color]);
+      canopies.cypress.push([m(x, y + 1.2, z, 2.6 * s, 15 * s, 2.6 * s, rot), color]);
     }
   }
 
   const group = new THREE.Group();
-  const foliage = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+  const leaves = getTextures().foliage;
+  const foliage = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, ...materialProps(leaves) });
   const instanced = (geometry, material, items) => {
     if (!items.length) return;
     const mesh = new THREE.InstancedMesh(geometry, material, items.length);
@@ -627,10 +657,51 @@ function plantTrees({ today, r, blocked, roads }) {
     mesh.computeBoundingSphere();
     group.add(mesh);
   };
-  instanced(new THREE.CylinderGeometry(0.3, 0.42, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#6b5440', roughness: 1 }), trunks);
-  const blob = new THREE.IcosahedronGeometry(1, 1);
-  instanced(blob, foliage, canopies.pine);
-  instanced(blob.clone(), foliage, canopies.oak);
-  instanced(new THREE.ConeGeometry(1, 1, 8).translate(0, 0.5, 0), foliage, canopies.cypress);
+  instanced(new THREE.CylinderGeometry(0.28, 0.45, 1, 8).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#5e4a3a', roughness: 1 }), trunks);
+  instanced(canopy('pine'), foliage, canopies.pine);
+  instanced(canopy('oak'), foliage, canopies.oak);
+  instanced(canopy('cypress'), foliage, canopies.cypress);
   return group;
+}
+
+// Lumpy canopy built from clustered, noise-displaced spheres (unit scale).
+function canopy(kind) {
+  const r = rng(kind.length * 17);
+  const parts = [];
+  const blob = (x, y, z, sx, sy, sz) => parts.push(new THREE.IcosahedronGeometry(1, 3).scale(sx, sy, sz).translate(x, y, z));
+  if (kind === 'pine') {
+    blob(0, 0, 0, 0.75, 0.32, 0.75);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + r() * 0.4;
+      blob(Math.cos(a) * 0.6, (r() - 0.5) * 0.12, Math.sin(a) * 0.6, 0.45, 0.24, 0.45);
+    }
+  } else if (kind === 'oak') {
+    blob(0, 0, 0, 0.7, 0.62, 0.7);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + r();
+      blob(Math.cos(a) * 0.45, (r() - 0.3) * 0.4, Math.sin(a) * 0.45, 0.5, 0.45, 0.5);
+    }
+  } else {
+    const profile = [];
+    for (let i = 0; i <= 12; i++) {
+      const t = i / 12;
+      profile.push(new THREE.Vector2(Math.sin(Math.PI * Math.pow(t, 0.75)) * 0.55 + 0.02, t));
+    }
+    parts.push(new THREE.LatheGeometry(profile, 14));
+  }
+  const g = mergeVertices(mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)).map((p) => {
+    p.deleteAttribute('normal');
+    return p;
+  })), 0.02);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const n = Math.sin(x * 9.1 + y * 4.3) * Math.sin(z * 8.7 - x * 3.1) * Math.sin(y * 11.3 + z * 2.9);
+    const k = 1 + n * 0.12;
+    pos.setXYZ(i, x * k, kind === 'cypress' ? y : y * k, z * k);
+  }
+  g.computeVertexNormals();
+  return g;
 }
